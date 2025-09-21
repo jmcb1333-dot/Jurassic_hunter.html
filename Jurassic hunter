@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Jurassic Hunter: Prototype</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    canvas { display: block; }
+    #hud {
+      position: absolute; top: 10px; left: 10px; color: white; font-family: Arial;
+      font-size: 20px;
+    }
+    /* Joysticks para Android */
+    .joystick {
+      position: absolute; bottom: 20px; width: 100px; height: 100px; border-radius: 50%;
+      background: rgba(255,255,255,0.2); touch-action: none;
+    }
+    #joystick-left { left: 20px; }
+    #joystick-right { right: 20px; }
+    #shoot-btn {
+      position: absolute; bottom: 40px; right: 140px; width: 80px; height: 80px;
+      border-radius: 50%; background: rgba(255,0,0,0.5); touch-action: none;
+      font-size: 16px; color: white; text-align: center; line-height: 80px;
+      font-family: Arial; user-select: none;
+    }
+  </style>
+</head>
+<body>
+<div id="hud">Vida: 100 | Munición: 10</div>
+<div id="joystick-left" class="joystick"></div>
+<div id="joystick-right" class="joystick"></div>
+<div id="shoot-btn">DISPARO</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/PointerLockControls.js"></script>
+
+<script>
+let scene, camera, renderer, controls;
+let velociraptor;
+let player = {health: 100, ammo: 10, speed: 0.2};
+let keys = {};
+let shootPressed = false;
+
+// Joystick móvil
+let joyLeft = {active:false, x:0, y:0};
+let joyRight = {active:false, x:0, y:0};
+
+init();
+animate();
+
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.y = 1.6;
+
+    renderer = new THREE.WebGLRenderer({antialias: true});
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Luz
+    const light = new THREE.DirectionalLight(0xffffff, 1);
+    light.position.set(10,20,10);
+    scene.add(light);
+
+    // Suelo
+    const floorGeometry = new THREE.PlaneGeometry(50,50);
+    const floorMaterial = new THREE.MeshPhongMaterial({color: 0x228B22});
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.rotation.x = -Math.PI/2;
+    scene.add(floor);
+
+    // Obstáculos
+    for(let i=0;i<10;i++){
+        const box = new THREE.Mesh(new THREE.BoxGeometry(2,2,2), new THREE.MeshPhongMaterial({color:0x8B4513}));
+        box.position.set(Math.random()*40-20,1,Math.random()*40-20);
+        scene.add(box);
+    }
+
+    // Velociraptor (simple caja roja)
+    const dinoGeometry = new THREE.BoxGeometry(1,1,2);
+    const dinoMaterial = new THREE.MeshBasicMaterial({color:0xff0000});
+    velociraptor = new THREE.Mesh(dinoGeometry,dinoMaterial);
+    velociraptor.position.set(10,0,10);
+    scene.add(velociraptor);
+
+    // Controles FPS
+    controls = new THREE.PointerLockControls(camera, document.body);
+    document.body.addEventListener('click', ()=> controls.lock() );
+    
+    // Eventos teclado
+    document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+    document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+    
+    // Joystick móvil izquierdo
+    const jl = document.getElementById('joystick-left');
+    jl.addEventListener('pointerdown', e=>{ joyLeft.active=true; joyLeft.x=e.clientX; joyLeft.y=e.clientY; });
+    jl.addEventListener('pointermove', e=>{ if(joyLeft.active){ joyLeft.x=e.clientX; joyLeft.y=e.clientY; } });
+    jl.addEventListener('pointerup', ()=>joyLeft.active=false);
+
+    // Joystick móvil derecho
+    const jr = document.getElementById('joystick-right');
+    jr.addEventListener('pointerdown', e=>{ joyRight.active=true; joyRight.x=e.clientX; joyRight.y=e.clientY; });
+    jr.addEventListener('pointermove', e=>{ if(joyRight.active){ joyRight.x=e.clientX; joyRight.y=e.clientY; } });
+    jr.addEventListener('pointerup', ()=>joyRight.active=false);
+
+    // Botón disparo
+    document.getElementById('shoot-btn').addEventListener('pointerdown', ()=>shootPressed=true);
+    document.getElementById('shoot-btn').addEventListener('pointerup', ()=>shootPressed=false);
+
+    window.addEventListener('resize', onWindowResize);
+}
+
+function onWindowResize() {
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    // Movimiento jugador
+    let dir = new THREE.Vector3();
+    // PC
+    if(keys['w']) dir.z -= 1;
+    if(keys['s']) dir.z += 1;
+    if(keys['a']) dir.x -= 1;
+    if(keys['d']) dir.x += 1;
+    // Móvil
+    if(joyLeft.active){
+        dir.x += (joyLeft.x < window.innerWidth/2?-1:1)*0.5;
+        dir.z += (joyLeft.y < window.innerHeight/2?-1:1)*0.5;
+    }
+    dir.normalize();
+    controls.moveRight(dir.x*player.speed);
+    controls.moveForward(dir.z*player.speed);
+
+    // Apuntar móvil
+    if(joyRight.active){
+        camera.rotation.y -= (joyRight.x - window.innerWidth/2)*0.001;
+        camera.rotation.x -= (joyRight.y - window.innerHeight/2)*0.001;
+        camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+    }
+
+    // Velociraptor persigue jugador
+    let dinoDir = new THREE.Vector3();
+    dinoDir.subVectors(camera.position, velociraptor.position);
+    dinoDir.y = 0;
+    if(dinoDir.length()>0.1){
+        dinoDir.normalize();
+        velociraptor.position.add(dinoDir.multiplyScalar(0.05));
+    }
+
+    // Detectar colisión jugador-dino
+    if(camera.position.distanceTo(velociraptor.position)<1){
+        player.health -= 0.1;
+    }
+
+    // Disparo
+    if(shootPressed || keys[' ']){ // tecla espacio para disparar en PC
+        let shootDir = new THREE.Vector3();
+        camera.getWorldDirection(shootDir);
+        let distance = camera.position.distanceTo(velociraptor.position);
+        if(distance<10){ // rango de disparo
+            velociraptor.position.add(new THREE.Vector3(0,5,0)); // efecto simple de "golpe"
+        }
+        player.ammo = Math.max(0, player.ammo-0.1);
+    }
+
+    // Actualizar HUD
+    document.getElementById('hud').innerText = `Vida: ${Math.floor(player.health)} | Munición: ${Math.floor(player.ammo)}`;
+
+    renderer.render(scene,camera);
+}
+</script>
+</body>
+</html>
